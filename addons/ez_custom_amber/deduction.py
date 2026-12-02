@@ -11,6 +11,17 @@ import logging
 _logger = logging.getLogger(__name__)
 
 
+class GovtDeductions(models.Model):
+    _inherit = "hr.ph.gov.deductions"
+
+    sss_salary_base = fields.Selection(
+        selection_add=[
+            ('gross_less_13th_month', 'Gross Pay without 13th Month'),
+        ],
+        ondelete={'gross_less_13th_month': 'set default'},
+    )
+
+
 class PayslipDeduction(models.Model):
     _inherit = "hr.ph.pay.deduction"
 
@@ -105,6 +116,10 @@ class Sss(models.Model):
             ee, er, ec = self.compute_sss_using_table(
                 payslip.gross_pay + pgross_pay - tdeminimis,
                 payslip.payroll_id.date_to)
+        elif sss_salary_base=='gross_less_13th_month':
+            ee, er, ec = self.compute_sss_using_table(
+                self.gross_less_13th_month(payslip, pgross_pay),
+                payslip.payroll_id.date_to)
         else:
             ee, er, ec = self.compute_sss_using_table(
                 payslip.basic_pay + pbasic,
@@ -129,5 +144,30 @@ class Sss(models.Model):
             res0.append(val1)
 
         return res0
+
+    @api.model
+    def gross_less_13th_month(self, payslip, pgross_pay=0.0):
+        """Return the cumulative gross pay for the month, less 13th month pay.
+
+        Compensation lines whose name contains "13th" are excluded from the
+        SSS salary base. Previous payslips in the same year-month are included
+        so the cumulative SSS computation stays consistent.
+        """
+        gross = payslip.gross_pay + pgross_pay
+
+        old_payslips = self.env["hr.ph.payslip"].search([
+            ("employee_id", "=", payslip.employee_id.id),
+            ("year_month", "=", payslip.year_month),
+            ("id", "!=", payslip.id),
+            ("date_to", "<", payslip.payroll_id.date_from),
+            ("state", "!=", "draft"),
+        ])
+
+        for ps in payslip | old_payslips:
+            for line in ps.pay_computation_line:
+                if line.name and "13th" in line.name.lower():
+                    gross -= line.amount
+
+        return gross
 
 
