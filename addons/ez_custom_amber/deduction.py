@@ -147,13 +147,19 @@ class Sss(models.Model):
 
     @api.model
     def gross_less_13th_month(self, payslip, pgross_pay=0.0):
-        """Return the cumulative gross pay for the month, less 13th month pay.
+        """Return the cumulative gross pay for the month, less 13th month pay
+        and de minimis.
 
         Compensation lines whose name contains "13th" are excluded from the
         SSS salary base. Previous payslips in the same year-month are included
         so the cumulative SSS computation stays consistent.
         """
         gross = payslip.gross_pay + pgross_pay
+        tdeminimis = payslip.de_minimis
+
+        for line in payslip.pay_computation_line:
+            if line.name and "13th" in line.name.lower():
+                gross -= line.amount
 
         old_payslips = self.env["hr.ph.payslip"].search([
             ("employee_id", "=", payslip.employee_id.id),
@@ -163,11 +169,12 @@ class Sss(models.Model):
             ("state", "!=", "draft"),
         ])
 
-        for ps in payslip | old_payslips:
+        for ps in old_payslips:
+            tdeminimis += ps.de_minimis
             for line in ps.pay_computation_line:
                 if line.name and "13th" in line.name.lower():
                     gross -= line.amount
 
-        return gross
+        return gross - tdeminimis
 
 
